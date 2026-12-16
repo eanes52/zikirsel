@@ -1,0 +1,656 @@
+<!DOCTYPE html>
+<html lang="tr" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#0b1116">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Zikirmatik">
+    <title>Zikirmatik — Namaz Modu</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Amiri:wght@400;700&display=swap');
+
+        * {
+            box-sizing: border-box;
+            -webkit-tap-highlight-color: transparent;
+            user-select: none;
+            -webkit-user-select: none;
+            touch-action: manipulation;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100dvh;
+            overflow: hidden;
+            background-color: #0b1116;
+            color: #f1f5f9;
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+        }
+
+        .arabic-font {
+            font-family: 'Amiri', serif;
+        }
+
+        /* Dokunma dalgası (Ripple) animasyonu */
+        @keyframes rippleEffect {
+            0% {
+                transform: translate(-50%, -50%) scale(0.2);
+                opacity: 0.45;
+            }
+            100% {
+                transform: translate(-50%, -50%) scale(2.8);
+                opacity: 0;
+            }
+        }
+
+        .tap-ripple {
+            position: absolute;
+            width: 140px;
+            height: 140px;
+            border-radius: 50%;
+            pointer-events: none;
+            animation: rippleEffect 0.55s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        /* Geçiş anında hafif parlama animasyonu */
+        @keyframes stageFlash {
+            0% { transform: scale(0.96); opacity: 0.7; }
+            50% { transform: scale(1.03); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+
+        .stage-transition {
+            animation: stageFlash 0.35s ease-out;
+        }
+
+        /* İlerleme halkası geçişi */
+        #progressRing {
+            transition: stroke-dashoffset 0.18s cubic-bezier(0.4, 0, 0.2, 1), stroke 0.3s ease;
+        }
+    </style>
+</head>
+<body class="flex flex-col justify-between select-none">
+
+    <!-- Üst Kontrol ve Mod Seçim Alanı -->
+    <header class="w-full max-w-md mx-auto px-4 pt-3 pb-2 z-20 flex flex-col gap-2.5" style="padding-top: max(12px, env(safe-area-inset-top));">
+        <div class="flex items-center justify-between gap-2">
+            <!-- Mod Değiştirici (Namaz Modu / Serbest Mod) -->
+            <div class="flex bg-slate-900/90 p-1 rounded-2xl border border-slate-800 flex-1">
+                <button id="btnModeNamaz" class="flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-emerald-600 text-white shadow-sm">
+                    Namaz Modu (33×3)
+                </button>
+                <button id="btnModeFree" class="flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-slate-200">
+                    Serbest Mod
+                </button>
+            </div>
+
+            <!-- Ses ve Titreşim Modu Butonu -->
+            <button id="btnFeedback" aria-label="Geri Bildirim Modu" class="h-10 px-3 rounded-2xl bg-slate-900/90 border border-slate-800 flex items-center justify-center gap-1.5 text-slate-300 active:scale-95 transition-transform">
+                <span id="feedbackIcon" class="text-base">📳</span>
+                <span id="feedbackLabel" class="text-xs font-medium hidden sm:inline">Titreşim+Ses</span>
+            </button>
+        </div>
+
+        <!-- Serbest Mod Ayar Çubuğu (Sadece Serbest Modda Görünür) -->
+        <div id="freeModeControls" class="hidden flex items-center justify-between gap-2 bg-slate-900/70 border border-slate-800/80 rounded-2xl px-3 py-2">
+            <button id="btnEditTitle" class="flex items-center gap-1.5 text-xs text-slate-300 bg-slate-800/80 hover:bg-slate-800 px-2.5 py-1.5 rounded-xl truncate max-w-[55%]">
+                <span>✏️</span>
+                <span id="freeTitlePreview" class="truncate">Serbest Zikir</span>
+            </button>
+            <div class="flex items-center gap-1.5">
+                <span class="text-[11px] text-slate-400">Hedef:</span>
+                <select id="freeTargetSelect" class="bg-slate-800 text-emerald-400 text-xs font-semibold rounded-xl px-2.5 py-1.5 border border-slate-700 outline-none">
+                    <option value="0">Sınırsız</option>
+                    <option value="33">33</option>
+                    <option value="99">99</option>
+                    <option value="100" selected>100</option>
+                    <option value="500">500</option>
+                    <option value="1000">1000</option>
+                </select>
+            </div>
+        </div>
+
+        <!-- Namaz Modu 3 Aşama Göstergesi -->
+        <div id="namazStagePills" class="grid grid-cols-3 gap-1.5">
+            <div id="pill1" class="text-center py-1.5 px-2 rounded-xl border text-[11px] font-semibold transition-all bg-emerald-500/15 border-emerald-500/50 text-emerald-300">
+                1-33 Sübhanallah
+            </div>
+            <div id="pill2" class="text-center py-1.5 px-2 rounded-xl border text-[11px] font-semibold transition-all bg-slate-900/60 border-slate-800/80 text-slate-500">
+                34-66 Elhamdülillah
+            </div>
+            <div id="pill3" class="text-center py-1.5 px-2 rounded-xl border text-[11px] font-semibold transition-all bg-slate-900/60 border-slate-800/80 text-slate-500">
+                67-99 Allahu Ekber
+            </div>
+        </div>
+    </header>
+
+    <!-- Ana Dokunma ve Sayım Alanı (Ekranın Büyük Kısmı) -->
+    <main id="tapZone" class="relative flex-1 w-full max-w-md mx-auto flex flex-col items-center justify-center px-5 cursor-pointer overflow-hidden">
+        
+        <!-- Zikir Adı Kartı -->
+        <div id="dhikrHeader" class="text-center mb-4 z-10 pointer-events-none transition-all">
+            <div id="arabicText" class="arabic-font text-3xl sm:text-4xl text-amber-300/90 mb-1 tracking-wide">
+                سُبْحَانَ اللَّهِ
+            </div>
+            <h1 id="dhikrName" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-white">
+                Sübhanallah
+            </h1>
+            <p id="dhikrSub" class="text-xs text-slate-400 mt-1 font-medium">
+                1. Aşama • 33'e tamamla
+            </p>
+        </div>
+
+        <!-- Dairesel İlerleme ve Büyük Sayaç -->
+        <div class="relative flex items-center justify-center w-64 h-64 sm:w-72 sm:h-72 z-10 pointer-events-none">
+            <!-- Dış Halka SVG -->
+            <svg class="w-full h-full -rotate-90 drop-shadow-[0_0_25px_rgba(16,185,129,0.12)]" viewBox="0 0 240 240">
+                <circle cx="120" cy="120" r="104" fill="rgba(15, 23, 42, 0.65)" stroke="#1e293b" stroke-width="10" />
+                <circle id="progressRing" cx="120" cy="120" r="104" fill="none" stroke="#10b981" stroke-width="10" stroke-linecap="round"
+                    stroke-dasharray="653.45" stroke-dashoffset="653.45" />
+            </svg>
+
+            <!-- Merkezdeki Sayı Bilgileri -->
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
+                <span id="stageLabel" class="text-xs uppercase tracking-widest text-slate-400 font-semibold mb-0.5">
+                    Aşama
+                </span>
+                <div class="flex items-baseline justify-center gap-1">
+                    <span id="mainCount" class="text-6xl sm:text-7xl font-extrabold tabular-nums tracking-tight text-white">
+                        0
+                    </span>
+                    <span id="stageTargetDisplay" class="text-xl sm:text-2xl font-bold text-slate-500">
+                        /33
+                    </span>
+                </div>
+
+                <!-- Toplam Sayaç Rozeti -->
+                <div id="totalBadge" class="mt-3 px-3.5 py-1 rounded-full bg-slate-800/90 border border-slate-700/80 text-xs font-semibold text-emerald-300 tabular-nums">
+                    Toplam: 0 / 99
+                </div>
+            </div>
+        </div>
+
+        <!-- Tamamlanma / Dua Bildirim Bandı (99. Zikirde veya Hedefte Açılır) -->
+        <div id="completionBanner" class="hidden mt-4 z-20 w-full max-w-xs bg-emerald-950/90 border border-emerald-500/40 rounded-2xl p-3 text-center shadow-lg">
+            <p id="completionTitle" class="text-sm font-bold text-emerald-300">✨ Tesbihat Tamamlandı (99)</p>
+            <p id="completionDesc" class="text-xs text-slate-300 mt-0.5">Allah kabul etsin. Yeni tesbihat için sıfırlayabilirsin.</p>
+        </div>
+
+        <!-- Alt İpucu -->
+        <p id="tapHint" class="mt-5 text-xs text-slate-500 pointer-events-none z-10">
+            Saymak için ekranın herhangi bir yerine dokunun
+        </p>
+    </main>
+
+    <!-- Alt Yardımcı Butonlar (-1 Geri Al ve Korumalı Sıfırla) -->
+    <footer class="w-full max-w-md mx-auto px-5 pt-2 pb-4 z-20 flex items-center justify-between gap-3" style="padding-bottom: max(16px, env(safe-area-inset-bottom));">
+        <button id="btnUndo" class="flex-1 py-3.5 px-4 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-slate-300 text-sm font-semibold flex items-center justify-center gap-2 transition-all">
+            <span>↩️</span>
+            <span>Geri Al (-1)</span>
+        </button>
+
+        <button id="btnReset" class="flex-1 py-3.5 px-4 rounded-2xl bg-slate-900/90 hover:bg-slate-800 active:scale-95 border border-slate-800 text-rose-400 text-sm font-semibold flex items-center justify-center gap-2 transition-all">
+            <span>🔄</span>
+            <span id="resetLabel">Sıfırla</span>
+        </button>
+    </footer>
+
+    <!-- Özel Başlık Düzenleme Modalı (Serbest Mod için, prompt() kullanmaz) -->
+    <div id="titleModal" class="hidden fixed inset-0 bg-black/75 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl p-5 w-full max-w-xs shadow-2xl">
+            <h2 class="text-base font-bold text-white mb-1">Zikir Adını Düzenle</h2>
+            <p class="text-xs text-slate-400 mb-3">Serbest modda ekranda görünecek ismi yazın veya hazır seçin.</p>
+            <input id="customTitleInput" type="text" maxlength="32" placeholder="Örn: Estağfirullah" class="w-full bg-slate-800 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-white outline-none focus:border-emerald-500 mb-3">
+            <div class="flex flex-wrap gap-1.5 mb-4">
+                <button type="button" class="preset-chip text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700">Estağfirullah</button>
+                <button type="button" class="preset-chip text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700">Salavat-ı Şerife</button>
+                <button type="button" class="preset-chip text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700">Lâ ilâhe illallah</button>
+                <button type="button" class="preset-chip text-xs bg-slate-800 hover:bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg border border-slate-700">Ya Latif</button>
+            </div>
+            <div class="flex gap-2">
+                <button id="btnCancelModal" class="flex-1 py-2.5 rounded-xl bg-slate-800 text-slate-300 text-xs font-semibold">İptal</button>
+                <button id="btnSaveModal" class="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-semibold">Kaydet</button>
+            </div>
+        </div>
+    </div>
+
+<script>
+(() => {
+    // --- Kalıcı Durum (LocalStorage) ---
+    const STORAGE_KEY = 'zikirmatik_namaz_v1';
+    let state = {
+        mode: 'namaz',          // 'namaz' | 'free'
+        namazCount: 0,          // 0..99+
+        freeCount: 0,           // 0..∞
+        freeTarget: 100,        // 0 = sınırsız
+        freeTitle: 'Serbest Zikir',
+        feedbackMode: 'both'    // 'both' | 'vibrate' | 'mute'
+    };
+
+    try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY));
+        if (saved && typeof saved === 'object') {
+            state = { ...state, ...saved };
+        }
+    } catch (e) { /* depolama erişim hatasını yoksay */ }
+
+    function saveState() {
+        try {
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        } catch (e) {}
+    }
+
+    // --- DOM Referansları ---
+    const btnModeNamaz = document.getElementById('btnModeNamaz');
+    const btnModeFree = document.getElementById('btnModeFree');
+    const btnFeedback = document.getElementById('btnFeedback');
+    const feedbackIcon = document.getElementById('feedbackIcon');
+    const feedbackLabel = document.getElementById('feedbackLabel');
+
+    const freeModeControls = document.getElementById('freeModeControls');
+    const namazStagePills = document.getElementById('namazStagePills');
+    const pill1 = document.getElementById('pill1');
+    const pill2 = document.getElementById('pill2');
+    const pill3 = document.getElementById('pill3');
+
+    const btnEditTitle = document.getElementById('btnEditTitle');
+    const freeTitlePreview = document.getElementById('freeTitlePreview');
+    const freeTargetSelect = document.getElementById('freeTargetSelect');
+
+    const tapZone = document.getElementById('tapZone');
+    const dhikrHeader = document.getElementById('dhikrHeader');
+    const arabicText = document.getElementById('arabicText');
+    const dhikrName = document.getElementById('dhikrName');
+    const dhikrSub = document.getElementById('dhikrSub');
+
+    const progressRing = document.getElementById('progressRing');
+    const stageLabel = document.getElementById('stageLabel');
+    const mainCount = document.getElementById('mainCount');
+    const stageTargetDisplay = document.getElementById('stageTargetDisplay');
+    const totalBadge = document.getElementById('totalBadge');
+
+    const completionBanner = document.getElementById('completionBanner');
+    const completionTitle = document.getElementById('completionTitle');
+    const completionDesc = document.getElementById('completionDesc');
+
+    const btnUndo = document.getElementById('btnUndo');
+    const btnReset = document.getElementById('btnReset');
+    const resetLabel = document.getElementById('resetLabel');
+
+    const titleModal = document.getElementById('titleModal');
+    const customTitleInput = document.getElementById('customTitleInput');
+    const btnCancelModal = document.getElementById('btnCancelModal');
+    const btnSaveModal = document.getElementById('btnSaveModal');
+
+    // --- Web Audio API (Harici dosya gerektirmeyen yumuşak tık/geçiş sesi) ---
+    let audioCtx = null;
+    function playFeedback(type = 'tap') {
+        // Titreşim (Android cihazlarda doğrudan çalışır)
+        if (state.feedbackMode === 'both' || state.feedbackMode === 'vibrate') {
+            if (navigator.vibrate) {
+                if (type === 'milestone') {
+                    navigator.vibrate([70, 50, 110]); // 34, 67 ve 99 geçişlerinde çift güçlü titreşim
+                } else {
+                    navigator.vibrate(22); // Normal sayımda kısa dokunsal tık
+                }
+            }
+        }
+
+        // Ses (iOS ve Android'de dokunma anında çalışır)
+        if (state.feedbackMode === 'both') {
+            try {
+                if (!audioCtx) {
+                    const AudioContext = window.AudioContext || window.webkitAudioContext;
+                    if (AudioContext) audioCtx = new AudioContext();
+                }
+                if (audioCtx && audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                if (!audioCtx) return;
+
+                const now = audioCtx.currentTime;
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+
+                if (type === 'milestone') {
+                    // Geçişlerde (34, 67, 99) sıcak iki notalı çınlama
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(528, now);
+                    osc.frequency.setValueAtTime(660, now + 0.09);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.linearRampToValueAtTime(0.18, now + 0.02);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.29);
+                } else {
+                    // Normal basışta ahşap/tesbih tanesi hissi veren yumuşak tık
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(320, now);
+                    osc.frequency.exponentialRampToValueAtTime(140, now + 0.035);
+                    gain.gain.setValueAtTime(0.001, now);
+                    gain.gain.linearRampToValueAtTime(0.11, now + 0.005);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+                    osc.connect(gain);
+                    gain.connect(audioCtx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.045);
+                }
+            } catch (e) {}
+        }
+    }
+
+    // --- Korumalı Sıfırlama Durumu (Yanlışlıkla basmayı önler) ---
+    let resetConfirmPending = false;
+    let resetConfirmTimeout = null;
+
+    function clearResetConfirm() {
+        resetConfirmPending = false;
+        resetLabel.textContent = 'Sıfırla';
+        btnReset.classList.remove('bg-rose-600', 'text-white', 'border-rose-500');
+        btnReset.classList.add('bg-slate-900/90', 'text-rose-400', 'border-slate-800');
+        if (resetConfirmTimeout) clearTimeout(resetConfirmTimeout);
+    }
+
+    // --- Görsel Ripple Efekti ---
+    function createRipple(x, y, isMilestone = false) {
+        const rect = tapZone.getBoundingClientRect();
+        const ripple = document.createElement('span');
+        ripple.className = 'tap-ripple';
+        ripple.style.left = `${x - rect.left}px`;
+        ripple.style.top = `${y - rect.top}px`;
+        ripple.style.background = isMilestone
+            ? 'radial-gradient(circle, rgba(251,191,36,0.45) 0%, rgba(16,185,129,0) 70%)'
+            : 'radial-gradient(circle, rgba(16,185,129,0.28) 0%, rgba(16,185,129,0) 70%)';
+        tapZone.appendChild(ripple);
+        setTimeout(() => ripple.remove(), 600);
+    }
+
+    // --- Arayüzü Güncelleme ---
+    const CIRCUMFERENCE = 2 * Math.PI * 104; // 653.45
+
+    function render() {
+        // Geri bildirim ikonu
+        if (state.feedbackMode === 'both') {
+            feedbackIcon.textContent = '📳';
+            feedbackLabel.textContent = 'Titreşim+Ses';
+        } else if (state.feedbackMode === 'vibrate') {
+            feedbackIcon.textContent = '〰️';
+            feedbackLabel.textContent = 'Sadece Titreşim';
+        } else {
+            feedbackIcon.textContent = '🔇';
+            feedbackLabel.textContent = 'Sessiz';
+        }
+
+        if (state.mode === 'namaz') {
+            // Sekme stilleri
+            btnModeNamaz.className = 'flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-emerald-600 text-white shadow-sm';
+            btnModeFree.className = 'flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-slate-200';
+            freeModeControls.classList.add('hidden');
+            namazStagePills.classList.remove('hidden');
+
+            const c = state.namazCount;
+            let stageIndex = 1; // 1: Sübhanallah, 2: Elhamdülillah, 3: Allahu Ekber
+            let stageVal = 0;
+            let ringColor = '#10b981'; // Zümrüt yeşili
+
+            if (c === 0) {
+                stageIndex = 1;
+                stageVal = 0;
+            } else if (c <= 33) {
+                stageIndex = 1;
+                stageVal = c;
+                ringColor = '#10b981'; // Yeşil
+            } else if (c <= 66) {
+                stageIndex = 2;
+                stageVal = c - 33; // 34 olunca 1/33 Elhamdülillah gösterir
+                ringColor = '#38bdf8'; // Sakin gök mavisi
+            } else {
+                stageIndex = 3;
+                stageVal = c - 66; // 67 olunca 1/33 Allahu Ekber gösterir
+                ringColor = '#f59e0b'; // Sıcak kehribar/altın
+            }
+
+            // Aşama metinleri
+            if (stageIndex === 1) {
+                arabicText.textContent = 'سُبْحَانَ اللَّهِ';
+                dhikrName.textContent = 'Sübhanallah';
+                dhikrSub.textContent = '1. Aşama • 1 – 33';
+            } else if (stageIndex === 2) {
+                arabicText.textContent = 'الْحَمْدُ لِلَّهِ';
+                dhikrName.textContent = 'Elhamdülillah';
+                dhikrSub.textContent = '2. Aşama • 34 – 66';
+            } else {
+                arabicText.textContent = 'اللَّهُ أَكْبَرُ';
+                dhikrName.textContent = 'Allahu Ekber';
+                dhikrSub.textContent = c <= 99 ? '3. Aşama • 67 – 99' : 'Tesbihat Tamamlandı';
+            }
+
+            // Üstteki 3 aşama hapını vurgula
+            const activePillClass = 'text-center py-1.5 px-2 rounded-xl border text-[11px] font-bold transition-all bg-emerald-500/20 border-emerald-400/60 text-emerald-200 shadow-sm';
+            const donePillClass = 'text-center py-1.5 px-2 rounded-xl border text-[11px] font-medium transition-all bg-slate-900/80 border-emerald-900/60 text-emerald-500/80';
+            const idlePillClass = 'text-center py-1.5 px-2 rounded-xl border text-[11px] font-medium transition-all bg-slate-900/50 border-slate-800/80 text-slate-500';
+
+            pill1.className = stageIndex === 1 ? activePillClass : donePillClass;
+            pill2.className = stageIndex === 2 ? activePillClass : (stageIndex > 2 ? donePillClass : idlePillClass);
+            pill3.className = stageIndex === 3 ? activePillClass : idlePillClass;
+
+            // Sayaç rakamları
+            stageLabel.textContent = 'Mevcut Bölüm';
+            mainCount.textContent = stageVal;
+            stageTargetDisplay.textContent = '/33';
+            stageTargetDisplay.classList.remove('hidden');
+            totalBadge.textContent = `Toplam: ${c} / 99`;
+
+            // Halka ilerlemesi (0..33 arası)
+            const clampedStage = Math.min(33, stageVal);
+            const ratio = clampedStage / 33;
+            progressRing.style.strokeDashoffset = CIRCUMFERENCE * (1 - ratio);
+            progressRing.style.stroke = ringColor;
+
+            // 99 tamamlanma bildirimi
+            if (c >= 99) {
+                completionBanner.classList.remove('hidden');
+                completionTitle.textContent = c === 99 ? '✨ Tesbihat Tamamlandı (99)' : `✨ Tesbihat Tamamlandı (${c})`;
+                completionDesc.textContent = 'Lâ ilâhe illallâhu vahdehû lâ şerîke leh... Sıfırlamak için sağ alttaki butona iki kez basın.';
+            } else {
+                completionBanner.classList.add('hidden');
+            }
+
+        } else {
+            // --- SERBEST MOD ---
+            btnModeFree.className = 'flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all bg-emerald-600 text-white shadow-sm';
+            btnModeNamaz.className = 'flex-1 py-2 px-3 rounded-xl text-xs sm:text-sm font-semibold transition-all text-slate-400 hover:text-slate-200';
+            freeModeControls.classList.remove('hidden');
+            namazStagePills.classList.add('hidden');
+
+            freeTitlePreview.textContent = state.freeTitle;
+            freeTargetSelect.value = String(state.freeTarget);
+
+            arabicText.textContent = 'ذِكْرُ اللَّهِ';
+            dhikrName.textContent = state.freeTitle;
+            dhikrSub.textContent = state.freeTarget > 0 ? `Hedef: ${state.freeTarget}` : 'Sınırsız Sayaç';
+
+            const c = state.freeCount;
+            const target = state.freeTarget;
+
+            stageLabel.textContent = 'Sayaç';
+            mainCount.textContent = c;
+
+            if (target > 0) {
+                stageTargetDisplay.textContent = `/${target}`;
+                stageTargetDisplay.classList.remove('hidden');
+                const tours = Math.floor(c / target);
+                totalBadge.textContent = `Tamamlanan Tur: ${tours}`;
+                const rem = c === 0 ? 0 : (c % target === 0 ? target : c % target);
+                const ratio = rem / target;
+                progressRing.style.strokeDashoffset = CIRCUMFERENCE * (1 - ratio);
+                progressRing.style.stroke = '#10b981';
+
+                if (c > 0 && c % target === 0) {
+                    completionBanner.classList.remove('hidden');
+                    completionTitle.textContent = `✨ Hedefe Ulaşıldı (${c})`;
+                    completionDesc.textContent = 'Devam edebilir veya sıfırlayabilirsiniz.';
+                } else {
+                    completionBanner.classList.add('hidden');
+                }
+            } else {
+                stageTargetDisplay.classList.add('hidden');
+                totalBadge.textContent = 'Serbest Akış';
+                const ratio = (c % 100) / 100;
+                progressRing.style.strokeDashoffset = CIRCUMFERENCE * (1 - ratio);
+                progressRing.style.stroke = '#10b981';
+                completionBanner.classList.add('hidden');
+            }
+        }
+    }
+
+    // --- Sayım İşlemi ---
+    function increment(clientX, clientY) {
+        clearResetConfirm();
+        let isMilestone = false;
+
+        if (state.mode === 'namaz') {
+            state.namazCount += 1;
+            const c = state.namazCount;
+
+            // 34 (Elhamdülillah'a geçiş), 67 (Allahu Ekber'e geçiş) ve 99 (Bitiş) anlarında özel uyarı
+            if (c === 34 || c === 67 || c === 99) {
+                isMilestone = true;
+                dhikrHeader.classList.remove('stage-transition');
+                void dhikrHeader.offsetWidth; // Reflow ile animasyonu yeniden tetikle
+                dhikrHeader.classList.add('stage-transition');
+            }
+        } else {
+            state.freeCount += 1;
+            if (state.freeTarget > 0 && state.freeCount % state.freeTarget === 0) {
+                isMilestone = true;
+            }
+        }
+
+        playFeedback(isMilestone ? 'milestone' : 'tap');
+        if (typeof clientX === 'number' && typeof clientY === 'number') {
+            createRipple(clientX, clientY, isMilestone);
+        }
+
+        saveState();
+        render();
+    }
+
+    // --- Olay Dinleyicileri ---
+    tapZone.addEventListener('pointerdown', (e) => {
+        if (e.button !== undefined && e.button !== 0) return;
+        increment(e.clientX, e.clientY);
+    });
+
+    // Klavye Space / Enter desteği
+    window.addEventListener('keydown', (e) => {
+        if (!titleModal.classList.contains('hidden')) return;
+        if (e.code === 'Space' || e.code === 'Enter') {
+            e.preventDefault();
+            const rect = tapZone.getBoundingClientRect();
+            increment(rect.left + rect.width / 2, rect.top + rect.height / 2);
+        }
+    });
+
+    // Mod geçişleri
+    btnModeNamaz.addEventListener('click', () => {
+        state.mode = 'namaz';
+        clearResetConfirm();
+        saveState();
+        render();
+    });
+
+    btnModeFree.addEventListener('click', () => {
+        state.mode = 'free';
+        clearResetConfirm();
+        saveState();
+        render();
+    });
+
+    // Ses / Titreşim döngüsü
+    btnFeedback.addEventListener('click', () => {
+        if (state.feedbackMode === 'both') state.feedbackMode = 'vibrate';
+        else if (state.feedbackMode === 'vibrate') state.feedbackMode = 'mute';
+        else state.feedbackMode = 'both';
+
+        if (state.feedbackMode !== 'mute') playFeedback('tap');
+        saveState();
+        render();
+    });
+
+    // Geri Al (-1)
+    btnUndo.addEventListener('click', () => {
+        clearResetConfirm();
+        if (state.mode === 'namaz' && state.namazCount > 0) {
+            state.namazCount -= 1;
+        } else if (state.mode === 'free' && state.freeCount > 0) {
+            state.freeCount -= 1;
+        }
+        saveState();
+        render();
+    });
+
+    // Korumalı 2 Adımlı Sıfırlama
+    btnReset.addEventListener('click', () => {
+        const currentVal = state.mode === 'namaz' ? state.namazCount : state.freeCount;
+        if (currentVal === 0) return;
+
+        if (!resetConfirmPending) {
+            resetConfirmPending = true;
+            resetLabel.textContent = 'Emin misin? Bas';
+            btnReset.classList.remove('bg-slate-900/90', 'text-rose-400', 'border-slate-800');
+            btnReset.classList.add('bg-rose-600', 'text-white', 'border-rose-500');
+            resetConfirmTimeout = setTimeout(clearResetConfirm, 3000);
+        } else {
+            if (state.mode === 'namaz') state.namazCount = 0;
+            else state.freeCount = 0;
+            clearResetConfirm();
+            playFeedback('tap');
+            saveState();
+            render();
+        }
+    });
+
+    // Serbest Mod hedef ve isim ayarları
+    freeTargetSelect.addEventListener('change', (e) => {
+        state.freeTarget = parseInt(e.target.value, 10) || 0;
+        saveState();
+        render();
+    });
+
+    btnEditTitle.addEventListener('click', () => {
+        customTitleInput.value = state.freeTitle;
+        titleModal.classList.remove('hidden');
+        setTimeout(() => customTitleInput.focus(), 50);
+    });
+
+    document.querySelectorAll('.preset-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+            customTitleInput.value = chip.textContent.trim();
+        });
+    });
+
+    btnCancelModal.addEventListener('click', () => {
+        titleModal.classList.add('hidden');
+    });
+
+    btnSaveModal.addEventListener('click', () => {
+        const val = customTitleInput.value.trim();
+        state.freeTitle = val || 'Serbest Zikir';
+        titleModal.classList.add('hidden');
+        saveState();
+        render();
+    });
+
+    // İlk çizim
+    render();
+})();
+</script>
+</body>
+</html>
